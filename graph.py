@@ -49,7 +49,7 @@ def _build_llm_clients() -> list[tuple[str, object]]:
             model=model_name,
             temperature=TEMPERATURE,
             google_api_key=api_key,
-            timeout=25,
+            timeout=60,
             max_retries=1,
         )
         clients.append((model_name, llm.bind_tools(all_tools)))
@@ -75,8 +75,8 @@ def get_compiled_agent():
                 return {"messages": [response]}
             except Exception as exc:
                 err_str = str(exc)
-                # Retry on next fallback model only for transient availability/quota/model errors
-                if any(code in err_str for code in ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED", "404", "NOT_FOUND")):
+                # Retry on next fallback model for transient availability/quota/deadline errors
+                if any(code in err_str for code in ("503", "504", "DEADLINE_EXCEEDED", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED", "404", "NOT_FOUND")):
                     last_error = exc
                     continue
                 raise

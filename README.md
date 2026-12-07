@@ -4,7 +4,7 @@ FinIntel is an interactive financial analysis assistant built with **LangGraph**
 
 ## Live Demo
 
-- **Live App:** *(Pending Streamlit Community Cloud deployment — instructions below)*
+- **Live App:** [https://finintel-fherg7yaqcvgeejx9bbzhn.streamlit.app/](https://finintel-fherg7yaqcvgeejx9bbzhn.streamlit.app/)
 
 ## Application Preview
 

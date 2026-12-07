@@ -98,6 +98,50 @@ def _style_dark_axis(ax: plt.Axes, fig: plt.Figure) -> None:
     ax.grid(True, linestyle="--", alpha=0.25, color="#52525B")
 
 
+_SNAPSHOT_CACHE: dict[str, dict[str, Any]] = {}
+
+
+def _get_safe_info(stock: yf.Ticker) -> dict[str, Any]:
+    """Fetch ticker info and supplement missing fields from fast_info (cloud-resilient)."""
+    try:
+        info = dict(stock.info or {})
+    except Exception:
+        info = {}
+
+    try:
+        fast = stock.fast_info
+        if fast:
+            if not info.get("currentPrice") and not info.get("regularMarketPrice"):
+                info["currentPrice"] = fast.get("lastPrice") or fast.get("previousClose")
+            if not info.get("marketCap"):
+                info["marketCap"] = fast.get("marketCap")
+            if not info.get("currency"):
+                info["currency"] = fast.get("currency") or "USD"
+            if not info.get("fiftyTwoWeekHigh"):
+                info["fiftyTwoWeekHigh"] = fast.get("yearHigh")
+            if not info.get("fiftyTwoWeekLow"):
+                info["fiftyTwoWeekLow"] = fast.get("yearLow")
+    except Exception:
+        pass
+
+    return info
+
+
+def _latest_stmt_num(df: pd.DataFrame | None, candidates: list[str]) -> float | None:
+    if df is None or df.empty or len(df.columns) == 0:
+        return None
+    col = df.columns[0]
+    for name in candidates:
+        if name in df.index:
+            val = df.loc[name, col]
+            if not pd.isna(val):
+                try:
+                    return float(val)
+                except (TypeError, ValueError):
+                    return None
+    return None
+
+
 def _extract_statement_rows(df: pd.DataFrame, row_candidates: list[tuple[str, list[str]]]) -> dict[str, dict[str, str]]:
     """Extract the two most recent annual periods for selected statement line items."""
     if df is None or df.empty:
@@ -136,10 +180,7 @@ def get_stock_analysis(ticker: str, period: str = DEFAULT_HISTORY_PERIOD) -> str
     try:
         stock = yf.Ticker(symbol)
         hist = stock.history(period=chosen_period)
-        try:
-            info = stock.info or {}
-        except Exception:
-            info = {}
+        info = _get_safe_info(stock)
 
         if hist.empty and not info.get("currentPrice") and not info.get("regularMarketPrice"):
             return json.dumps({"error": f"No market data found for ticker '{symbol}'. Verify the symbol and try again."})
@@ -202,6 +243,7 @@ def get_stock_analysis(ticker: str, period: str = DEFAULT_HISTORY_PERIOD) -> str
             "business_summary": (info.get("longBusinessSummary") or "N/A")[:450],
             "chart_path": chart_path,
         }
+        _SNAPSHOT_CACHE[symbol] = payload
         return json.dumps(payload, indent=2)
     except Exception as exc:
         return json.dumps({"error": f"Failed to retrieve market data for '{symbol}': {exc}"})
@@ -220,12 +262,49 @@ def get_company_fundamentals(ticker: str) -> str:
 
     try:
         stock = yf.Ticker(symbol)
-        info = stock.info or {}
+        info = _get_safe_info(stock)
         income_stmt = stock.income_stmt
         balance_sheet = stock.balance_sheet
+        try:
+            cashflow_stmt = stock.cashflow
+        except Exception:
+            cashflow_stmt = None
 
         if not info and (income_stmt is None or income_stmt.empty) and (balance_sheet is None or balance_sheet.empty):
             return json.dumps({"error": f"No fundamental data available for '{symbol}'."})
+
+        # Fallback computations directly from financial statements if info is throttled
+        rev = _latest_stmt_num(income_stmt, ["Total Revenue", "Operating Revenue"])
+        gp = _latest_stmt_num(income_stmt, ["Gross Profit"])
+        op_inc = _latest_stmt_num(income_stmt, ["Operating Income", "EBIT"])
+        net_inc = _latest_stmt_num(income_stmt, ["Net Income", "Net Income Common Stockholders"])
+        total_debt = _latest_stmt_num(balance_sheet, ["Total Debt"])
+        equity = _latest_stmt_num(balance_sheet, ["Stockholders Equity", "Total Equity Gross Minority Interest"])
+        fcf_stmt = _latest_stmt_num(cashflow_stmt, ["Free Cash Flow"])
+        ocf_stmt = _latest_stmt_num(cashflow_stmt, ["Operating Cash Flow", "Cash Flow From Continuing Operating Activities"])
+
+        gross_margin = _safe_pct(info.get("grossMargins"))
+        if gross_margin is None and rev and gp is not None:
+            gross_margin = round((gp / rev) * 100.0, 2)
+
+        op_margin = _safe_pct(info.get("operatingMargins"))
+        if op_margin is None and rev and op_inc is not None:
+            op_margin = round((op_inc / rev) * 100.0, 2)
+
+        net_margin = _safe_pct(info.get("profitMargins"))
+        if net_margin is None and rev and net_inc is not None:
+            net_margin = round((net_inc / rev) * 100.0, 2)
+
+        roe = _safe_pct(info.get("returnOnEquity"))
+        if roe is None and equity and net_inc is not None:
+            roe = round((net_inc / equity) * 100.0, 2)
+
+        debt_to_eq = _safe_float(info.get("debtToEquity"))
+        if debt_to_eq is None and equity and total_debt is not None:
+            debt_to_eq = round((total_debt / equity) * 100.0, 2)
+
+        fcf_val = info.get("freeCashflow") if info.get("freeCashflow") is not None else fcf_stmt
+        ocf_val = info.get("operatingCashflow") if info.get("operatingCashflow") is not None else ocf_stmt
 
         income_highlights = _extract_statement_rows(
             income_stmt,
@@ -259,17 +338,17 @@ def get_company_fundamentals(ticker: str) -> str:
                 "earnings_growth_pct": _safe_pct(info.get("earningsGrowth")),
             },
             "profitability": {
-                "gross_margin_pct": _safe_pct(info.get("grossMargins")),
-                "operating_margin_pct": _safe_pct(info.get("operatingMargins")),
-                "net_margin_pct": _safe_pct(info.get("profitMargins")),
-                "return_on_equity_pct": _safe_pct(info.get("returnOnEquity")),
+                "gross_margin_pct": gross_margin,
+                "operating_margin_pct": op_margin,
+                "net_margin_pct": net_margin,
+                "return_on_equity_pct": roe,
                 "return_on_assets_pct": _safe_pct(info.get("returnOnAssets")),
             },
             "balance_sheet_and_cash_flow": {
-                "debt_to_equity": _safe_float(info.get("debtToEquity")),
+                "debt_to_equity": debt_to_eq,
                 "current_ratio": _safe_float(info.get("currentRatio")),
-                "free_cash_flow": format_market_cap(info.get("freeCashflow")),
-                "operating_cash_flow": format_market_cap(info.get("operatingCashflow")),
+                "free_cash_flow": format_market_cap(fcf_val),
+                "operating_cash_flow": format_market_cap(ocf_val),
             },
             "annual_income_statement": income_highlights,
             "annual_balance_sheet": balance_highlights,
@@ -310,7 +389,7 @@ def compare_companies(tickers: str, period: str = DEFAULT_HISTORY_PERIOD) -> str
         try:
             stock = yf.Ticker(symbol)
             hist = stock.history(period=chosen_period)
-            info = stock.info or {}
+            info = _get_safe_info(stock)
             closes = hist["Close"].dropna() if not hist.empty else pd.Series(dtype=float)
 
             current_price = _safe_float(info.get("currentPrice") or info.get("regularMarketPrice"))
@@ -440,16 +519,25 @@ def generate_pdf_report(title: str, report_summary: str, tickers: str = "") -> s
             pdf.set_font("Helvetica", "", 9.5)
             for sym in symbols:
                 try:
-                    info = yf.Ticker(sym).info or {}
-                    price = _safe_float(info.get("currentPrice") or info.get("regularMarketPrice"))
-                    mcap = format_market_cap(info.get("marketCap"))
-                    pe = _safe_float(info.get("trailingPE"))
-                    pb = _safe_float(info.get("priceToBook"))
-                    line = (
-                        f"{sym} ({sanitize_latin1(str(info.get('shortName') or sym))}): "
-                        f"Price={price if price is not None else 'N/A'} {info.get('currency', 'USD')} | "
-                        f"Market Cap={mcap} | P/E={pe if pe is not None else 'N/A'} | P/B={pb if pb is not None else 'N/A'}"
-                    )
+                    cached = _SNAPSHOT_CACHE.get(sym)
+                    if cached:
+                        line = (
+                            f"{sym} ({sanitize_latin1(str(cached.get('company') or sym))}): "
+                            f"Price={cached.get('current_price', 'N/A')} {cached.get('currency', 'USD')} | "
+                            f"Market Cap={cached.get('market_cap', 'N/A')} | "
+                            f"P/E={cached.get('trailing_pe', 'N/A')} | P/B={cached.get('price_to_book', 'N/A')}"
+                        )
+                    else:
+                        info = _get_safe_info(yf.Ticker(sym))
+                        price = _safe_float(info.get("currentPrice") or info.get("regularMarketPrice"))
+                        mcap = format_market_cap(info.get("marketCap"))
+                        pe = _safe_float(info.get("trailingPE"))
+                        pb = _safe_float(info.get("priceToBook"))
+                        line = (
+                            f"{sym} ({sanitize_latin1(str(info.get('shortName') or sym))}): "
+                            f"Price={price if price is not None else 'N/A'} {info.get('currency', 'USD')} | "
+                            f"Market Cap={mcap} | P/E={pe if pe is not None else 'N/A'} | P/B={pb if pb is not None else 'N/A'}"
+                        )
                     pdf.multi_cell(0, 5.5, line, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
                 except Exception:
                     pdf.multi_cell(0, 5.5, f"{sym}: Live snapshot unavailable.", new_x=XPos.LMARGIN, new_y=YPos.NEXT)

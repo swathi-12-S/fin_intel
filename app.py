@@ -18,7 +18,7 @@ from graph import extract_text_content, get_compiled_agent
 st.set_page_config(
     page_title="FinIntel",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
 
 CUSTOM_CSS = """
@@ -564,11 +564,13 @@ if not messages and not st.session_state.pending_prompt:
         unsafe_allow_html=True,
     )
 
-    q_cols = st.columns(len(QUICK_PROMPTS))
-    for idx, (label, prompt_text) in enumerate(QUICK_PROMPTS):
-        if q_cols[idx].button(label, key=f"quick_{idx}", use_container_width=True):
-            st.session_state.pending_prompt = prompt_text
-            st.rerun()
+    for row_start in range(0, len(QUICK_PROMPTS), 2):
+        q_cols = st.columns(2)
+        for col_idx, (label, prompt_text) in enumerate(QUICK_PROMPTS[row_start : row_start + 2]):
+            idx = row_start + col_idx
+            if q_cols[col_idx].button(label, key=f"quick_{idx}", use_container_width=True):
+                st.session_state.pending_prompt = prompt_text
+                st.rerun()
 else:
     st.markdown('<div class="fin-brand">FinIntel</div>', unsafe_allow_html=True)
     for idx, msg in enumerate(messages):
