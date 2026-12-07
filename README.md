@@ -78,7 +78,7 @@ fin_intel/
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/swathisaragadam12-hash/fin_intel.git
+   git clone https://github.com/swathi-12-S/fin_intel.git
    cd fin_intel
    ```
 
@@ -117,9 +117,9 @@ fin_intel/
 
 ## Deployment (Streamlit Community Cloud)
 
-1. Push the repository to GitHub (`swathisaragadam12-hash/fin_intel`).
+1. Push the repository to GitHub (`swathi-12-S/fin_intel`).
 2. Sign in to [share.streamlit.io](https://share.streamlit.io) with GitHub.
-3. Click **New app**, select `swathisaragadam12-hash/fin_intel`, branch `main`, and main file `app.py`.
+3. Click **New app**, select `swathi-12-S/fin_intel`, branch `main`, and main file `app.py`.
 4. Under **Advanced settings → Secrets**, add:
    ```toml
    GOOGLE_API_KEY = "your_gemini_api_key_here"
