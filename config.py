@@ -3,33 +3,11 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 # ==========================================================
-# Load Environment Variables
-# ==========================================================
-
-load_dotenv()
-
-GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
-
-if not GOOGLE_API_KEY:
-    raise ValueError(
-        "GOOGLE_API_KEY not found.\n"
-        "Create a .env file containing:\n\n"
-        "GOOGLE_API_KEY=your_api_key"
-    )
-
-# ==========================================================
-# Gemini Configuration
-# ==========================================================
-
-MODEL_NAME = "gemini-2.5-flash"
-
-TEMPERATURE = 0.2
-
-# ==========================================================
-# Project Directories
+# Paths & Environment Setup
 # ==========================================================
 
 BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / ".env")
 
 REPORTS_DIR = BASE_DIR / "reports"
 CHARTS_DIR = BASE_DIR / "charts"
@@ -38,27 +16,37 @@ REPORTS_DIR.mkdir(exist_ok=True)
 CHARTS_DIR.mkdir(exist_ok=True)
 
 # ==========================================================
-# Dashboard Settings
+# Gemini Model Configuration
 # ==========================================================
 
-HISTORY_PERIOD = "1y"
+MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+FALLBACK_MODELS = [
+    m for m in dict.fromkeys([MODEL_NAME, "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-flash-latest"]) if m
+]
+TEMPERATURE = 0.2
 
-FIGURE_SIZE = (10, 5)
+# ==========================================================
+# Chart & Market Data Defaults
+# ==========================================================
+
+DEFAULT_HISTORY_PERIOD = "6mo"
+ALLOWED_PERIODS = {"1mo", "3mo", "6mo", "1y", "2y", "5y", "ytd"}
 SHORT_MA = 50
-LONG_MA = 200
 
-# ==========================================================
-# Chart Output Files
-# ==========================================================
 
-PRICE_CHART = CHARTS_DIR / "price_chart.png"
-VOLUME_CHART = CHARTS_DIR / "volume_chart.png"
-MOVING_AVERAGE_CHART = CHARTS_DIR / "moving_average_chart.png"
-REVENUE_CHART = CHARTS_DIR / "revenue_chart.png"
-MARKETCAP_CHART = CHARTS_DIR / "market_cap_comparison.png"
+def get_google_api_key() -> str:
+    """Read GOOGLE_API_KEY from environment variables or Streamlit secrets."""
+    env_key = os.getenv("GOOGLE_API_KEY", "").strip()
+    if env_key:
+        return env_key
 
-# ==========================================================
-# Report Output
-# ==========================================================
+    try:
+        import streamlit as st
 
-REPORT_FILE = REPORTS_DIR / "financial_report.pdf"
+        secret_key = st.secrets.get("GOOGLE_API_KEY", "")
+        if isinstance(secret_key, str):
+            return secret_key.strip()
+    except Exception:
+        pass
+
+    return ""

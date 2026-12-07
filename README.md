@@ -1,65 +1,133 @@
- Financial Intelligence AI Agent
+# FinIntel — Financial Intelligence AI Agent
 
-A financial intelligence application that uses an agentic AI workflow to analyze publicly traded companies through natural language queries. The application retrieves real-time financial data, generates stock price visualizations, and creates downloadable PDF reports.
+FinIntel is an interactive financial analysis assistant built with **LangGraph**, **Google Gemini**, **Yahoo Finance (`yfinance`)**, **Matplotlib**, **FPDF2**, and **Streamlit**. It routes natural-language equity queries to live market data tools, renders dark-themed price and comparison charts, and generates downloadable PDF financial reports while keeping retrieved market metrics visually separate from AI-generated commentary.
 
----
+## Live Demo
+
+- **Live App:** *(Pending Streamlit Community Cloud deployment — instructions below)*
+
+## Application Preview
+
+![FinIntel Dark Minimalist Interface](assets/finintel_demo.png)
 
 ## Features
 
-- Analyze companies using natural language queries
-- AI-powered tool selection using Google Gemini
-- Retrieve real-time stock market data
-- Generate historical stock price charts
-- Create downloadable PDF reports
-- Interactive web interface built with Streamlit
+- **Conditional LangGraph Tool Routing:** Uses a LangGraph `StateGraph` with `ToolNode` and `MemorySaver` to select between live price/chart retrieval, company fundamentals, multi-company comparison, and PDF report export.
+- **Live Market Data Grounding (`yfinance`):** Fetches real-time equity prices, market capitalization, P/E and P/B ratios, profitability margins, ROE, debt-to-equity, cash flow, and annual financial statement highlights with UTC retrieval timestamps.
+- **Interactive Charts (`matplotlib`):** Generates 6-month (or configurable period) closing price charts with 50-day simple moving average (SMA) overlays and indexed-to-100 multi-company performance comparisons.
+- **PDF Report Export (`fpdf2`):** Compiles structured PDF reports containing a live Yahoo Finance snapshot, AI analysis summary, embedded charts, and an educational disclaimer.
+- **Minimalist Dark UI (`streamlit`):** Black minimalist interface with a collapsible sidebar (`New Chat`, `Recent Trends`, `Previous Chats`, `PDF Reports`), landing quick-prompts, and multi-turn session history.
+- **Clear Data vs. AI Separation:** Displays verified Yahoo Finance metrics and charts in dedicated blocks above Gemini's analytical commentary.
 
----
+## Architecture
+
+```text
+User Query (Streamlit app.py)
+   │
+   ▼
+LangGraph StateGraph (graph.py + MemorySaver checkpointer)
+   │
+   ├──► Gemini Model Node (gemini-3.5-flash-lite with automatic fallback)
+   │         │
+   │         ├── tool_calls? ──► ToolNode (tools.py)
+   │         │                      ├── get_stock_analysis
+   │         │                      ├── get_company_fundamentals
+   │         │                      ├── compare_companies
+   │         │                      └── generate_pdf_report
+   │         │                           │
+   │         └◄──── JSON tool results ─────┘
+   │
+   ▼
+Streamlit UI renders:
+  1. Verified Market Data cards/tables + Matplotlib PNG chart
+  2. Gemini AI analytical summary
+  3. Downloadable FPDF2 report (if generated)
+```
 
 ## Tech Stack
 
-- Python
-- Streamlit
-- Google Gemini API
-- LangGraph
-- LangChain
-- Yahoo Finance (yfinance)
-- Pandas
-- NumPy
-- Matplotlib
-- FPDF2
-
----
+- **Agent Orchestration:** LangGraph, LangChain Core, `langchain-google-genai`
+- **LLM:** Google Gemini (`gemini-3.5-flash-lite` default, configurable via `GEMINI_MODEL`, with automatic fallback to `gemini-3.5-flash` and `gemini-flash-latest`)
+- **Market Data & Analytics:** `yfinance`, Pandas, NumPy
+- **Visualization & Reporting:** Matplotlib, FPDF2
+- **Frontend:** Streamlit (dark minimalist custom CSS)
 
 ## Project Structure
 
-```
+```text
 fin_intel/
-│── app.py
-│── graph.py
-│── tools.py
-│── config.py
-│── reports/
-│── .gitignore
+├── .streamlit/
+│   └── config.toml          # Streamlit dark theme configuration
+├── assets/
+│   └── finintel_demo.png    # Verified application screenshot
+├── charts/                  # Runtime-generated chart PNGs (git-ignored)
+├── reports/                 # Runtime-generated PDF reports (git-ignored)
+├── tests/
+│   └── test_fin_intel.py    # Unit and integration tests
+├── .env.example             # Environment variable template
+├── .gitignore
+├── app.py                   # Streamlit frontend and session management
+├── config.py                # Paths, model settings, and API key loader
+├── graph.py                 # LangGraph StateGraph workflow and checkpointer
+├── requirements.txt
+├── tools.py                 # yfinance, matplotlib, and fpdf2 agent tools
 └── README.md
 ```
 
----
+## Installation & Local Setup
 
-## How It Works
+1. **Clone the repository:**
+   ```bash
+   git clone https://github.com/swathisaragadam12-hash/fin_intel.git
+   cd fin_intel
+   ```
 
-1. The user enters a financial query.
-2. Gemini interprets the request and selects the required tools.
-3. Financial data is retrieved from Yahoo Finance.
-4. The application generates charts and financial insights.
-5. A PDF report is created for download.
+2. **Create and activate a virtual environment:**
+   ```bash
+   python -m venv .venv
+   # Windows PowerShell:
+   .venv\Scripts\Activate.ps1
+   # macOS/Linux:
+   source .venv/bin/activate
+   ```
 
----
+3. **Install dependencies:**
+   ```bash
+   pip install -r requirements.txt
+   ```
 
-## Sample Queries
+4. **Configure environment variables:**
+   ```bash
+   cp .env.example .env
+   ```
+   Set your Google Gemini API key inside `.env`:
+   ```env
+   GOOGLE_API_KEY=your_gemini_api_key_here
+   ```
 
-- Analyze Apple's financial performance.
-- Show Microsoft's stock price trend.
-- Generate a report for Tesla.
-- Compare Apple and Google.
+5. **Run the application:**
+   ```bash
+   streamlit run app.py
+   ```
 
----
+6. **Run tests:**
+   ```bash
+   python -m unittest discover -s tests -v
+   ```
+
+## Deployment (Streamlit Community Cloud)
+
+1. Push the repository to GitHub (`swathisaragadam12-hash/fin_intel`).
+2. Sign in to [share.streamlit.io](https://share.streamlit.io) with GitHub.
+3. Click **New app**, select `swathisaragadam12-hash/fin_intel`, branch `main`, and main file `app.py`.
+4. Under **Advanced settings → Secrets**, add:
+   ```toml
+   GOOGLE_API_KEY = "your_gemini_api_key_here"
+   ```
+5. Deploy and verify the public URL.
+
+## Known Limitations
+
+- Market data relies on Yahoo Finance (`yfinance`), which is an unofficial feed and can occasionally rate-limit or omit specific fundamental fields for non-US tickers.
+- Conversation history (`MemorySaver` and `st.session_state`) is stored in-memory for the active session rather than an external database.
+- Generated outputs are strictly for educational analysis and do not constitute fiduciary or personalized financial advice.

@@ -1,3 +1,10 @@
 .env
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+.pytest_cache/
+.streamlit/secrets.toml
+charts/*.png
+reports/*.pdf
+!charts/.gitkeep
+!reports/.gitkeep
